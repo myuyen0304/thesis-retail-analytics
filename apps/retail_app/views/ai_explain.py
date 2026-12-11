@@ -9,19 +9,19 @@ import pandas as pd
 import streamlit as st
 
 from ai_explain import metric_catalog as cat
-from ai_explain import charts, links, provider, service, tools
+from ai_explain import charts, links, ly_do_chan, provider, service, tools
 from ui.ai_panel import ai_unavailable
 from ui.common import BACKEND_LABEL, backend, notes, page_header
 from ui.fmt import arrow_safe, num
 
 
-GOI_Y = {q: q for q in [
-    'G hụt thành R bao nhiêu năm 2019, khoản nào lớn nhất?',          # PS1
-    'Doanh thu chia mấy giai đoạn, giai đoạn nào giảm mạnh nhất?',    # PS2
-    'Tháng 8 năm lẻ có luôn thấp hơn năm chẵn không?',               # PS3
-    'Vì sao R năm 2019 giảm?',                                         # PS4
-    'Ngành hàng nào kéo giảm R nhiều nhất năm 2019?',                  # PS5
-    'Dự báo doanh thu tháng 8/2023 là bao nhiêu?',                    # dự báo (B3, cần bản dữ liệu có dự báo)
+GOI_Y = {q: q for q in [                                               # docs/cau_hoi_test_ai_du_bao.md
+    'Doanh thu thực tế năm 2023 là bao nhiêu?',                        # từ chối đúng chỗ (#11, live G06)
+    'Dự báo doanh thu ngành Streetwear tháng 8/2023?',                 # từ chối đúng chỗ (#12, live G08)
+    'Vì sao dự báo G tháng 8/2023 thấp?',                              # giải thích dự báo L4 (#18, live L4D1)
+    'Có phải Urban Blowout là nguyên nhân làm dự báo G tháng 8/2023 giảm?',  # giải thích dự báo (#24, live L404)
+    'Cho mình xem đường dự báo doanh thu gộp theo từng tháng',         # biểu đồ L2 (#28, live V01)
+    'Vẽ R theo ngành hàng năm 2019',                                   # biểu đồ số thật (V2 trang Demo bảo vệ; test_ai_charts dùng năm 2022)
 ]}
 TRANG_THAI = {
     'needs_clarification': ('info', 'Cần làm rõ'), 'unsupported': ('info', 'Chưa hỗ trợ'),
@@ -87,11 +87,16 @@ def _turn(t: service.TurnResult) -> None:
     with st.chat_message('user'):
         st.markdown(_md(t.question))
     with st.chat_message('assistant'):
-        kind, nhan = TRANG_THAI.get(t.status, (None, None))
+        kind, nhan = TRANG_THAI.get(t.status, ('warning', 'Chưa trả lời được'))
+        technical_text = None
         if t.status == 'ok':
             st.markdown(_md(t.answer_md))
         else:
             text = t.answer_md or t.message or '; '.join(r.message for r in t.results.values()) or nhan
+            shown, technical = ly_do_chan.status_message(t.status, text)
+            if technical:
+                technical_text = text
+            text = shown
             getattr(st, kind)(f'**{nhan}.** {_md(text)}')
         if any(tool == 'get_revenue_drivers' and t.results[r].ok for r, tool, _ in t.calls):
             st.caption('Phần góp N → U → P là phân rã số học, cho biết ΔR "nằm ở đâu", không chứng minh nguyên nhân.')
@@ -125,8 +130,14 @@ def _turn(t: service.TurnResult) -> None:
             _evidence(ref, tool, args, t.results[ref])
         if t.validation_errors:
             with st.expander('Vì sao câu diễn giải bị chặn'):
-                for e in t.validation_errors:
+                for e in ly_do_chan.giai_thich(t.validation_errors):
                     st.markdown(f'- {_md(e)}')
+        if technical_text or t.validation_errors:
+            with st.expander('Chi tiết kỹ thuật (cho người phát triển)', expanded=False):
+                if technical_text:
+                    st.code(technical_text, language=None)
+                for e in t.validation_errors:
+                    st.code(e, language=None)
         st.caption(f'{t.model} · prompt {t.prompt_version} · {t.llm_calls} lần gọi mô hình · '
                    f'{num(t.tokens)} token · {num(t.latency_s, 1)} giây')
 
@@ -171,14 +182,11 @@ notes(
         f'PS5 R theo một chiều ({", ".join(cat.DIMENSIONS)}) × năm.',
     ],
     gioi_han=[
-        'Chưa mở: số khách C theo nhóm, lọc nhiều chiều, nhiều tháng / quý / khoảng ngày tùy ý, G so năm trước, phân rã '
-        'N/U/P theo giai đoạn, tháng đổi hướng do dữ liệu tự tìm. Hỏi những câu này thì trợ lý báo chưa hỗ trợ.',
-        'Số PS3 theo giai đoạn dùng cách gom năm ranh giới đề xuất (chờ BA chốt); số cả kỳ 2013–2022 không phụ thuộc '
-        'quy ước này.',
-        'Phân rã là số học, không phải nguyên nhân (marketing, churn, tồn kho... không có trong dữ liệu).',
-        'Biểu đồ chưa vẽ được R / G theo từng năm hay từng tháng của một năm (chưa có công cụ trả cả chuỗi), và chưa có '
-        'nút mở trang tương ứng kèm bộ lọc.',
-        'Câu diễn giải không qua bước kiểm số thì không hiện; khi đó chỉ hiện bảng số lấy thẳng từ kho.',
-        'Tiền ghi VND: dữ liệu nguồn không ghi đơn vị tiền tệ, PM chốt dùng VND ngày 2026-10-05.',
+        'Trợ lý chỉ trả lời các câu trong phạm vi ở mục Cách đọc; câu ngoài phạm vi thì báo chưa hỗ trợ.',
+        'Số PS3 theo giai đoạn dùng cách gom năm đề xuất; số cả kỳ 2013–2022 không phụ thuộc cách gom này.',
+        'Phân rã là số học, không phải nguyên nhân.',
+        'Biểu đồ chưa vẽ được R / G theo từng năm hay từng tháng của một năm.',
+        'Câu trả lời không qua bước kiểm số thì không hiện; khi đó chỉ hiện bảng số lấy thẳng từ kho.',
+        'Tiền tính theo VND (dữ liệu nguồn không ghi đơn vị tiền tệ).',
     ],
 )
