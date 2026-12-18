@@ -158,6 +158,8 @@ activemq-data/
 # Nội dung Secrets để dán vào Streamlit Community Cloud (docs/streamlit_cloud_deploy.md)
 /.env.streamlit_cloud.local
 /.env.airflow.local
+# Bản sao lưu của DAG sao_luu_hang_ngay: có dump DB tài khoản, không bao giờ commit (docs/quan_ly_secret.md).
+/backups/
 .venv
 env/
 venv/
