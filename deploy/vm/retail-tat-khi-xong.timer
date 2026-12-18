@@ -1,0 +1,12 @@
+[Unit]
+Description=Moi 10 phut tu 09:30 gio Viet Nam: kiem lan 08:00 da xong thi tat may
+
+[Timer]
+# Múi giờ ghi thẳng trong OnCalendar (systemd >= 245; Ubuntu 24.04 có 255), không phụ thuộc múi giờ của VM (mặc định UTC).
+OnCalendar=*-*-* 09:30/10:00 Asia/Ho_Chi_Minh
+OnCalendar=*-*-* 10..23:00/10:00 Asia/Ho_Chi_Minh
+AccuracySec=1min
+Persistent=false
+
+[Install]
+WantedBy=timers.target
