@@ -42,7 +42,8 @@ function LenhPipeline {
 function Compose {
     param([string]$File, [string[]]$Lenh)
     # Giu dung project cua Airflow dang chay; khong dung --remove-orphans vi retail_dwh cung project.
-    Chay 'docker' (@('compose', '-p', $Project, '--project-directory', $Main, '-f', $File) + $Lenh)
+    # Compose moi bat buoc secret qua ${VAR:?}: phai doc tu .env.airflow.local, env_file: khong dung cho noi suy.
+    Chay 'docker' (@('compose', '-p', $Project, '--project-directory', $Main, '--env-file', (Join-Path $Main '.env.airflow.local'), '-f', $File) + $Lenh)
 }
 
 function RunId {
