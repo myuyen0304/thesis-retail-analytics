@@ -195,14 +195,15 @@ Không xóa release đang phục vụ hoặc còn người đọc. Mốc này ch
 ## Airflow Docker
 
 ```powershell
-docker compose -f docker-compose.airflow.yml build
-docker compose -f docker-compose.airflow.yml up -d airflow-api airflow-scheduler airflow-dag-processor
+docker compose --env-file .env.airflow.local -f docker-compose.airflow.yml build
+docker compose --env-file .env.airflow.local -f docker-compose.airflow.yml up -d airflow-api airflow-scheduler airflow-dag-processor
 ```
 
 Metadata DB riêng, không dùng/xóa PostgreSQL DWH hiện có. UI chỉ bind `127.0.0.1:8080`.
-Airflow SimpleAuthManager dùng `admin/admin` cho demo local; UI chỉ bind `127.0.0.1`.
-Nếu muốn đổi mật khẩu, đặt `RETAIL_AIRFLOW_ADMIN_PASSWORD` trong `.env.airflow.local` rồi recreate các dịch vụ.
-File mật khẩu nằm trong volume local tại `/opt/airflow/logs/passwords.json`; không dùng cấu hình demo này khi mở Airflow ra mạng.
+**Đổi 2026-12-17 (d2):** compose không còn giá trị mặc định cho secret (trước đây `admin/admin`, JWT mẫu, DB `airflow/airflow`).
+User/mật khẩu admin, JWT secret và mật khẩu Postgres metadata lấy từ `.env.airflow.local` (mẫu: `.env.airflow.example`);
+thiếu biến nào thì compose dừng. Mọi lệnh compose phải có `--env-file .env.airflow.local`. Chi tiết: `docs/quan_ly_secret.md`.
+File mật khẩu nằm trong volume local tại `/opt/airflow/logs/passwords.json`.
 
 DAG gồm năm task: `prepare_snapshot` → `forecast_train_score` → `ingest_and_dbt_build` → `quality_and_reader_gate` →
 `publish_release` (từ 2026-10-18; trước đó bốn task, dự báo nằm trong `ingest_and_dbt_build`).
@@ -307,7 +308,7 @@ Claude Code chặn thì PM chạy file `.ps1` (luật 7). Runbook chi tiết: `w
 
 Mô tả gốc của đường cloud (viết trước lần chạy thật):
 
-Chép `deploy/airflow/env.example` thành `.env.airflow.local`, điền writer M2M riêng và hai reader APP/AI.
+Chép `.env.airflow.example` (trước 2026-12-17 là `deploy/airflow/env.example`) thành `.env.airflow.local`, điền writer M2M riêng và hai reader APP/AI.
 Không gửi secret vào chat. CLI ngoài Docker nhận cùng biến môi trường; không tự đọc profile cá nhân.
 Writer cần quyền tạo schema/table trong catalog, upload Volume và cấp quyền đọc các relation được công bố.
 APP phải là danh tính giao diện sẽ thực sự sử dụng; AI là danh tính riêng đang dùng cho chat.
