@@ -114,6 +114,21 @@ def test_luat_3_quyen_thua_bi_chan(grant):
     assert any('ngoài phạm vi chỉ đọc' in w for w in _v(grants=BASE_GRANTS + [grant]))
 
 
+@pytest.mark.parametrize('grant', [
+    _g('schema', 'system', 'connectors', None, PU, 'USE_SCHEMA'),             # (d) Databricks thêm 2026-12-18
+    _g('schema', 'system', 'connectors', None, PU, 'EXECUTE'),
+    _g('schema', 'system', 'skills', None, PU, 'USE_SCHEMA'),
+    _g('schema', 'system', 'skills', None, PU, 'READ_VOLUME'),
+])
+def test_luat_3_schema_he_thong_moi_cap_san_thi_dat(grant):
+    assert _v(grants=BASE_GRANTS + [grant]) == []
+
+
+def test_luat_3_schema_he_thong_moi_quyen_ghi_bi_chan():
+    assert any('ngoài phạm vi chỉ đọc' in w
+               for w in _v(grants=BASE_GRANTS + [_g('schema', 'system', 'skills', None, PU, 'WRITE_VOLUME')]))
+
+
 def test_luat_3_quyen_cua_nhom_sp_khong_thuoc_thi_khong_tinh():
     assert _v(grants=BASE_GRANTS + [_g('catalog', CAT, None, None, 'nhom-khac', 'MODIFY', False)]) == []
 
