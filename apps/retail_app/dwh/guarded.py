@@ -170,9 +170,12 @@ class _PostgresSession:
 #   (d) đọc/chạy `system.ai`                         (e) USE_MARKETPLACE_ASSETS (metastore)
 #   (f) CREATE_MANAGED_STORAGE trên `__databricks_managed_storage_location` (không kèm CREATE_CATALOG thì không tạo được gì)
 #   (g) USE_SCHEMA/SELECT trên `information_schema` của mọi catalog (chỉ hiện đối tượng tài khoản vốn đã có quyền)
+# (d) mở rộng 2026-12-23: Databricks tự tạo `system.connectors`, `system.skills` (18/12, owner System user, admin không
+# thu hồi được) và cấp quyền đọc/chạy cho account users → coi như `system.ai`; vẫn chỉ quyền đọc, không chạm retail.
 # Ngoài 7 ngoại lệ này mọi quyền đều bị chặn; trong catalog của kho (retail_lab) không có ngoại lệ nào ngoài (g).
 PLATFORM_GROUP = 'account users'
 WORKSPACE_USERS_PREFIX = '_workspace_users_'     # nhóm cục bộ của workspace: is_member() không trả đúng (dò 2026-10-06)
+_SYSTEM_PLATFORM_SCHEMAS = frozenset({'ai', 'connectors', 'skills'})   # (d) schema hệ thống Databricks cấp sẵn
 _PLATFORM_READ = frozenset({'USE_CATALOG', 'USE_SCHEMA', 'SELECT', 'EXECUTE', 'READ_VOLUME'})
 _SANDBOX_CREATE = frozenset({'USE_SCHEMA', 'CREATE_FUNCTION', 'CREATE_MATERIALIZED_VIEW', 'CREATE_MODEL', 'CREATE_TABLE',
                              'CREATE_VOLUME'})
@@ -224,7 +227,8 @@ def _dbx_grant_ok(lvl, cat, sch, name, grantee, priv, allowed_relations, catalog
         if cat == 'samples':                                          # dữ liệu mẫu công khai của Databricks
             return priv in _PLATFORM_READ
         if cat == 'system':
-            return (lvl == 'catalog' and priv == 'USE_CATALOG') or (sch == 'ai' and priv in _PLATFORM_READ)
+            return ((lvl == 'catalog' and priv == 'USE_CATALOG')
+                    or (sch in _SYSTEM_PLATFORM_SCHEMAS and priv in _PLATFORM_READ))
     if grantee.startswith(WORKSPACE_USERS_PREFIX) and cat == 'workspace':   # sandbox mặc định của workspace
         return (lvl == 'catalog' and priv == 'USE_CATALOG') or (lvl == 'schema' and sch == 'default'
                                                                   and priv in _SANDBOX_CREATE)
@@ -254,7 +258,7 @@ def _dbx_violations(me: str, expected: str, grants: list, objects: list, allowed
     if (seen := sorted(f'{c}.{s}.{n}' for kind, c, s, n, _, _ in objects
                        if kind == 'table' and s != 'information_schema'
                        and not (c == catalog and f'{s}.{n}' in allowed_relations)
-                       and c != 'samples' and not (c == 'system' and s == 'ai'))):
+                       and c != 'samples' and not (c == 'system' and s in _SYSTEM_PLATFORM_SCHEMAS))):
         out.append(f'tài khoản AI nhìn thấy bảng ngoài danh sách cho phép: {seen[:5]}')
     # Tự kiểm: phải nhận ra quyền cần có của CHÍNH mình. Nếu UC ghi grantee theo dạng khác current_user() (vd. tên hiển
     # thị của SP) thì luật 2–3 âm thầm không áp dụng được; thà từ chối còn hơn đạt nhờ không nhìn thấy quyền.
