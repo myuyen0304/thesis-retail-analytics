@@ -1,4 +1,8 @@
 # Độc lập với PostgreSQL dev; metadata Airflow có database và volume riêng.
+# Secret không có giá trị mặc định (d2, 2026-12-17): thiếu biến thì compose dừng ngay. Compose chỉ lấy biến cho ${...} từ
+# môi trường shell, file .env của thư mục project hoặc --env-file, KHÔNG lấy từ env_file bên dưới. Vì vậy mọi lệnh phải là
+#   docker compose --env-file .env.airflow.local -f docker-compose.airflow.yml <lệnh>
+# Danh sách biến: .env.airflow.example; cách giữ và thay secret: docs/quan_ly_secret.md.
 x-airflow: &airflow
   build:
     context: .
@@ -10,18 +14,28 @@ x-airflow: &airflow
   environment:
     AIRFLOW__CORE__EXECUTOR: LocalExecutor
     AIRFLOW__CORE__LOAD_EXAMPLES: 'false'
-    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@airflow-db/airflow
+    # Mật khẩu nằm trong URL: chỉ dùng ký tự an toàn cho URL (openssl rand -hex 32).
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${AIRFLOW_DB_PASSWORD:?thiếu AIRFLOW_DB_PASSWORD, xem .env.airflow.example}@airflow-db/airflow
     AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-api:8080/execution/
-    AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET:-retail-local-demo-change-before-sharing}
-    AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_USERS: admin:admin
+    AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET:?thiếu AIRFLOW_JWT_SECRET, xem .env.airflow.example}
+    # Định dạng user:role; role giữ admin, tên user lấy từ biến.
+    AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_USERS: ${RETAIL_AIRFLOW_ADMIN_USER:?thiếu RETAIL_AIRFLOW_ADMIN_USER, xem .env.airflow.example}:admin
     AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_PASSWORDS_FILE: /opt/airflow/logs/passwords.json
-    RETAIL_AIRFLOW_ADMIN_PASSWORD: ${RETAIL_AIRFLOW_ADMIN_PASSWORD:-admin}
+    RETAIL_AIRFLOW_ADMIN_USER: ${RETAIL_AIRFLOW_ADMIN_USER:?thiếu RETAIL_AIRFLOW_ADMIN_USER, xem .env.airflow.example}
+    RETAIL_AIRFLOW_ADMIN_PASSWORD: ${RETAIL_AIRFLOW_ADMIN_PASSWORD:?thiếu RETAIL_AIRFLOW_ADMIN_PASSWORD, xem .env.airflow.example}
+    # DAG sao_luu_hang_ngay dump DB metadata qua biến riêng: Airflow 3 ghi đè AIRFLOW__DATABASE__SQL_ALCHEMY_CONN trong tiến
+    # trình task thành airflow-db-not-allowed:/// (chặn task truy cập DB metadata), nên task không đọc được biến đó.
+    RETAIL_AIRFLOW_DB_BACKUP_DSN: postgresql://airflow:${AIRFLOW_DB_PASSWORD:?thiếu AIRFLOW_DB_PASSWORD, xem .env.airflow.example}@airflow-db/airflow
     PYTHONUTF8: '1'
   volumes:
     - ./data:/opt/retail/data:ro
     - ./data/ui_nhap_cloud:/opt/retail/data/ui_nhap_cloud
     - ./data_demo:/opt/retail/data_demo:ro
     - ./warehouse/pipeline:/opt/retail/warehouse/pipeline
+    # Sổ hợp đồng local (scripts/ingest/contract_registry.py), chỉ đọc để DAG sao_luu_hang_ngay chép vào bản sao lưu.
+    - ./warehouse/ui_nhap:/opt/retail/warehouse/ui_nhap:ro
+    # Bản sao lưu của DAG sao_luu_hang_ngay (gitignore, không commit). Trên VM Linux thư mục thuộc uid 50000.
+    - ./backups:/opt/retail/backups
     - airflow-logs:/opt/airflow/logs
   depends_on:
     airflow-db:
@@ -36,7 +50,9 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: airflow
-      POSTGRES_PASSWORD: airflow
+      # Chỉ có tác dụng khi volume airflow-metadata còn trống. Volume cũ đã khởi tạo bằng mật khẩu airflow: đổi mật khẩu
+      # trong DB trước (docs/quan_ly_secret.md §4), không thì Airflow không kết nối được.
+      POSTGRES_PASSWORD: ${AIRFLOW_DB_PASSWORD:?thiếu AIRFLOW_DB_PASSWORD, xem .env.airflow.example}
       POSTGRES_DB: airflow
     volumes:
       - airflow-metadata:/var/lib/postgresql/data
@@ -53,7 +69,7 @@ services:
       - |
         airflow db migrate &&
         airflow pools set retail_writer 1 'CLI ghi cua pipeline' &&
-        python -c "import json, os, pathlib; pathlib.Path('/opt/airflow/logs/passwords.json').write_text(json.dumps({'admin': os.environ['RETAIL_AIRFLOW_ADMIN_PASSWORD']}))"
+        python -c "import json, os, pathlib; p = pathlib.Path('/opt/airflow/logs/passwords.json'); p.write_text(json.dumps({os.environ['RETAIL_AIRFLOW_ADMIN_USER']: os.environ['RETAIL_AIRFLOW_ADMIN_PASSWORD']})); p.chmod(0o600)"
   airflow-api:
     <<: *airflow
     command: api-server

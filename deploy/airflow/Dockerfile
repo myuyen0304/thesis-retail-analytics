@@ -10,4 +10,11 @@ COPY --chown=airflow:0 scripts /opt/retail/scripts
 COPY --chown=airflow:0 retail_dbt /opt/retail/retail_dbt
 COPY --chown=airflow:0 apps/retail_app /opt/retail/apps/retail_app
 COPY --chown=airflow:0 deploy/airflow/dags /opt/airflow/dags
+# DAG sao_luu_hang_ngay cần pg_dump/psql (d2, 2026-12-17). Image gốc đã có postgresql-client của PGDG (bản 18 ở tag
+# 3.3.2) nhưng không đặt vào PATH; trỏ /opt/pg-bin tới bản mới nhất, không tải thêm gói. pg_dump phải cùng hoặc mới hơn
+# bản server (Neon, postgres:17 của metadata). Đặt cuối để không làm mất cache của lớp pip phía trên.
+USER root
+RUN ln -s "$(ls -d /usr/lib/postgresql/*/bin | sort -V | tail -n 1)" /opt/pg-bin && /opt/pg-bin/pg_dump --version
+USER airflow
+ENV PATH=/opt/pg-bin:${PATH}
 WORKDIR /opt/retail
